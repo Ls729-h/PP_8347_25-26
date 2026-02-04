@@ -47,7 +47,6 @@ public class Blue_Solo_Innovate extends LinearOpMode {
     private double hoodTrim = 0;
     private double velocityTrim1 = 0;
     private double velocityTrim2 = 0;
-    // minimal delay between transfer pushes (ms) to let feeder settle
     private int intertimeMs = 200;
 
     private double distanceInches = 0;
@@ -161,9 +160,12 @@ public class Blue_Solo_Innovate extends LinearOpMode {
 
     private void handleShootQueue() {
         if (shooterEnabled && (gamepad1.rightBumperWasPressed() || gamepad2.rightBumperWasPressed())) {
-            queuedShots = Math.min(3, queuedShots + 1);
+            // one press => queue a 3-ball burst
+            if (!firing && queuedShots == 0) {
+                queuedShots = 3;
+                shotsFired = 0;
+            }
         }
-        // trims
         if (gamepad1.dpad_up) hoodTrim += 0.003;
         if (gamepad1.dpad_down) hoodTrim -= 0.003;
         if (gamepad1.dpadLeftWasPressed()) shooterVelTrim -= 20;
@@ -172,15 +174,15 @@ public class Blue_Solo_Innovate extends LinearOpMode {
 
     private void maintainShooterAutoByDistance() {
         if (shooterEnabled) {
-            // Distance-fit shooter & hood, then apply user trims
             double baseVel = SuperShooter.f(0.0365664, -1.25152, 1268.642, distanceInches);
             double baseAng = SuperShooter.f(0, 0.00750010, -0.401965, distanceInches);
             shooterVelocity = Range.clip(baseVel + shooterVelTrim, 750, 1980);
             hoodAngle = Range.clip(baseAng + hoodTrim, 0.05, 0.95);
+            intertimeMs = computeIntertimeMs(distanceMeters);
 
             shooter.setShooter(shooterVelocity);
             shooter.switchBaffle(hoodAngle);
-            shooter.openGate(); // gate stays open while armed
+            shooter.openGate();
         } else {
             shooter.setShooter(0);
             shooter.closeGate();
@@ -196,7 +198,6 @@ public class Blue_Solo_Innovate extends LinearOpMode {
             return;
         }
 
-        // Gate stays open while shooter is enabled; we only time the spacing between pushes
         if (firing) {
             if (shotTimer.milliseconds() > intertimeMs) {
                 firing = false;
@@ -214,13 +215,11 @@ public class Blue_Solo_Innovate extends LinearOpMode {
         if (nextIndex == 2) targetVelForShot += velocityTrim1;
         if (nextIndex >= 3) targetVelForShot += velocityTrim2;
 
-        // wait until velocity settles near the target before firing
         if (Math.abs(shooter.getAverageVelocity() - targetVelForShot) > 60) {
             shooter.setShooter(targetVelForShot);
             return;
         }
 
-        // First shot of a burst: set hood and open gate BEFORE spinning transfer to avoid jams
         if (shotsFired == 0) {
             shooter.switchBaffle(hoodAngle);
         }
@@ -230,6 +229,11 @@ public class Blue_Solo_Innovate extends LinearOpMode {
         firing = true;
         queuedShots--;
         shotsFired++;
+    }
+
+    private int computeIntertimeMs(double distanceMeters) {
+        double ms = 100 + 55 * distanceMeters;
+        return (int) Math.round(Range.clip(ms, 120, 320));
     }
 
     private void pushTelemetry(Pose2D current) {
